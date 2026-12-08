@@ -19,9 +19,34 @@
             </RouterLink>
           </div>
 
-          <div class="flex items-center gap-x-4 z-10">
-            <AppButton @click="runScan(site.id)">Scan this site</AppButton>
-            <AppButton variant="tertiary" :to="{ name: 'showSite', params: { site: site.id } }">View</AppButton>
+          <!-- z-10: above the row's full-size link, so typing in the field doesn't navigate away -->
+          <div class="flex items-start gap-x-4 z-10">
+            <!-- Drafts only: the backend refuses a password for any other site. No <form> and a
+                 neutral name: a submitted form with a password field is what browsers and password
+                 managers offer to save -->
+            <div v-if="isDraftDomain(site.domain)" class="w-56">
+              <AppInput
+                v-model="previewPasswords[site.id]"
+                type="password"
+                label="Preview password (not saved)"
+                name="draft-access"
+                autocomplete="off"
+                :input-attrs="passwordManagerOptOut"
+                placeholder="Only if the draft is protected"
+                :errors="scanErrors[site.id]"
+                @keydown.enter.prevent="!$event.isComposing && runScan(site.id)"
+              />
+            </div>
+            <div :class="{ 'mt-8': isDraftDomain(site.domain) }">
+              <div class="flex items-center gap-x-4">
+                <AppButton @click="runScan(site.id)" :loading="scanningSiteId === site.id">Scan this site</AppButton>
+                <AppButton variant="tertiary" :to="{ name: 'showSite', params: { site: site.id } }">View</AppButton>
+              </div>
+              <!-- Public sites have no field to show an error under -->
+              <p v-if="!isDraftDomain(site.domain) && scanErrors[site.id]" class="mt-2 max-w-xs text-sm text-red-600" role="alert">
+                {{ scanErrors[site.id][0] }}
+              </p>
+            </div>
           </div>
         </li>
       </ul>
@@ -43,19 +68,64 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSiteStore } from '@/domain/sites/store/useSiteStore'
+import { useAuthStore } from '@/domain/base/auth/store/useAuthStore'
+import { siteApi as SiteApi } from '@/domain/sites/api/siteApi'
 import LayoutWithSidebar from '@/app/layouts/LayoutWithSidebar.vue'
 import CreateSiteModal from '@/views/sites/modals/CreateSiteModal.vue'
 
 const router = useRouter()
 const siteStore = useSiteStore()
+const authStore = useAuthStore()
 
+/**
+ * A gated draft's preview password, per site. Kept in this component only and cleared on each
+ * try: never passed to a store action (dev builds record action arguments), never saved.
+ */
+const previewPasswords = reactive({})
+const scanErrors = reactive({})
+const scanningSiteId = ref(null)
+
+/** What 1Password, LastPass, Bitwarden and Dashlane read to leave a field alone. */
+const passwordManagerOptOut = {
+  'data-1p-ignore': '',
+  'data-lpignore': 'true',
+  'data-bwignore': '',
+  'data-form-type': 'other',
+}
+
+/** The backend's draft-host test (Site::isDraftDomain): a MetriFi draft, name.metrifi.dev. */
+function isDraftDomain(domain) {
+  return /(^|[^a-z0-9-])metrifi\.dev([^a-z0-9-]|$)/i.test(domain ?? '')
+}
+
+/**
+ * Start a full-site scan. One at a time, until the scan page has opened: the gate check takes a
+ * few seconds, and a second click would start a second billed run. A refusal (422) shows on the
+ * password field; any other error says a run may have started, so nobody retries blind.
+ */
 async function runScan(siteId) {
-  await siteStore.runScan(siteId).then(scan => {
-    router.push({ name: 'scan', params: { scan: scan.id } })
-  })
+  if (scanningSiteId.value !== null) {
+    return
+  }
+  scanningSiteId.value = siteId
+  scanErrors[siteId] = null
+
+  const password = previewPasswords[siteId] || null
+  delete previewPasswords[siteId]
+
+  try {
+    const response = await SiteApi.runScan(authStore.organization, siteId, password)
+    await router.push({ name: 'scan', params: { scan: response.data.data.id } })
+  } catch (error) {
+    scanErrors[siteId] = error.response?.status === 422
+      ? error.response.data?.errors?.preview_password ?? [error.response.data?.message || "The scan couldn't be started."]
+      : ["The scan couldn't be started. A run may already have begun: check this site's scans before trying again."]
+  } finally {
+    scanningSiteId.value = null
+  }
 }
 
 onMounted(() => {

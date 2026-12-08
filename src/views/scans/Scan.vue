@@ -8,9 +8,11 @@
             Ran {{ moment(scanStore.scan.created_at).fromNow() }} on {{ scanStore.scan.site.domain }}
           </h1>
           <p class="leading-6 text-gray-400 mt-2">Status: {{ scanStore.scan.status }}</p>
+          <p v-if="followStopped" class="text-sm leading-6 text-gray-500">Stopped checking for updates. Reload to check again.</p>
         </div>
         <div class="flex items-center gap-x-3">
-          <AppButton v-if="authStore.user" @click="exportIssues" :loading="scanStore.isExporting">
+          <!-- Never for a failed or empty gated scan: the export would read as a clean report -->
+          <AppButton v-if="authStore.user && canExport" @click="exportIssues" :loading="scanStore.isExporting">
             Export Report
           </AppButton>
           <AppButton :to="{ name: 'scans' }" variant="secondary">Back</AppButton>
@@ -253,9 +255,26 @@ const canImport = computed(() => {
     || (scan.import_status == null && scan.violation_count == null)
 })
 
+/**
+ * Nothing to export without pages (a running, failed or empty scan), and never for a failed gated
+ * scan: an export of it would read as a clean, empty report
+ */
+const canExport = computed(() => {
+  const scan = scanStore.scan
+  return !scan.gated_failed && !scan.gated_no_pages && scan.pages.length > 0
+})
+
 const importNotice = computed(() => {
   if (scanStore.importMessage) {
     return { tone: 'info', text: scanStore.importMessage }
+  }
+  // A gated draft scan never shows as a clean, empty report: say what happened instead
+  if (scanStore.scan.gated_failed) {
+    return { tone: 'error', text: `This scan of a password-protected draft didn't finish (${scanStore.scan.status}), so there are no results. Start a new scan.` }
+  }
+  // Only while the import is still failed: after Re-import, the queued notice below takes over
+  if (scanStore.scan.gated_no_pages && scanStore.scan.import_status === 'failed') {
+    return { tone: 'error', text: "This scan of a password-protected draft finished, but its import stored no pages. Re-import to try again, or start a new scan." }
   }
   switch (scanStore.scan.import_status) {
     case 'queued':
@@ -281,18 +300,84 @@ const importNotice = computed(() => {
  */
 const POLL_MS = 10000
 let pollTimer = null
+
+// Following a run that hasn't finished (followRun, below). Declared before the import watcher,
+// which runs immediately and stops the run follow.
+const FINAL_STATUSES = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT']
+const CLAIM_WAIT_MS = 6 * 60 * 1000
+const MAX_FOLLOW_MS = 5 * 60 * 60 * 1000 + CLAIM_WAIT_MS
+const MAX_FAILURES = 3
+const scanId = route.params.scan
+let isUnmounted = false
+let runTimer = null
+let followSince = null
+let finalSince = null
+let failures = 0
+const followStopped = ref(false)
 function stopPolling() {
   clearInterval(pollTimer)
   pollTimer = null
 }
 watch(() => scanStore.scan?.import_status, () => {
   if (isImportInProgress.value && !pollTimer) {
+    stopRunPolling()
     pollTimer = setInterval(() => scanStore.refresh(route.params.scan), POLL_MS)
   } else if (!isImportInProgress.value) {
     stopPolling()
   }
 }, { immediate: true })
 onUnmounted(stopPolling)
+
+/**
+ * Follow a scan whose run hasn't finished, quietly (no loading skeleton), every 10s: each status
+ * poll costs two Apify calls on a rate-limited public route. Once the run is final, re-fetch the
+ * scan (which brings gated_failed and import_status) until the automatic import is claimed, which
+ * can take up to 5 minutes; the import watcher above takes over from there.
+ *
+ * Bounded: stops on leaving the page, after 3 failed polls in a row, and after the longest a run
+ * can last (the 5-hour run timeout) plus the claim wait. A reload starts it again.
+ */
+function stopRunPolling() {
+  clearTimeout(runTimer)
+  runTimer = null
+}
+async function followRun() {
+  const scan = scanStore.scan
+  followSince ??= Date.now()
+  if (isUnmounted || !scan || scan.import_status != null || scan.pages.length || Date.now() - followSince > MAX_FOLLOW_MS) {
+    return stopRunPolling()
+  }
+
+  try {
+    if (!FINAL_STATUSES.includes(scan.status)) {
+      await scanStore.pollStatus(scanId)
+    }
+    // Final now (possibly just turned): re-fetch straight away for gated_failed and import_status
+    if (FINAL_STATUSES.includes(scanStore.scan.status)) {
+      finalSince ??= Date.now()
+      await scanStore.refresh(scanId)
+      // Unsuccessful runs are never imported; a successful one that isn't claimed in time stops
+      // here, and its Import button stays.
+      if (scanStore.scan.status !== 'SUCCEEDED' || Date.now() - finalSince > CLAIM_WAIT_MS) {
+        return stopRunPolling()
+      }
+    }
+    failures = 0
+  } catch (error) {
+    if (++failures >= MAX_FAILURES) {
+      followStopped.value = true
+      return stopRunPolling()
+    }
+  }
+
+  if (runTimer !== null && !isUnmounted) {
+    runTimer = setTimeout(followRun, POLL_MS)
+  }
+}
+onUnmounted(() => {
+  isUnmounted = true
+  stopRunPolling()
+})
 const reviewablePageCount = computed(()=>{
   return scanStore.scan.pages.filter(page => page.customer_reviewable).length
 })
@@ -339,10 +424,11 @@ async function checkPageScanStatus(page_id, scan_id) {
 
 onMounted(() => {
   scanStore.importMessage = null
-  scanStore.show(route.params.scan).then(() => {
-
-    if (!scanStore.scan.pages.length) {
-      scanStore.checkStatus(route.params.scan)
+  scanStore.show(scanId).then(() => {
+    // Not imported yet: follow the run quietly until it finishes and its import is claimed.
+    // Not if the page was already left while the scan loaded.
+    if (!isUnmounted && !scanStore.scan.pages.length && scanStore.scan.import_status == null) {
+      runTimer = setTimeout(followRun, 0)
     }
   })
 })

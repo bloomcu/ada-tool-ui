@@ -14,6 +14,9 @@
         {{ opt.label }}
       </option>
     </select>
+    <div v-if="errors" class="mt-2 text-sm text-red-600" role="alert">
+      <p v-for="error in errors" :key="error">{{ error }}</p>
+    </div>
   </div>
 </template>
 
@@ -24,6 +27,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   options: { type: Array, default: () => ([{ value: 'manual', label: 'Manual' }, { value: 'quarterly', label: 'Quarterly' }]) },
   label: { type: String, default: 'Scan Frequency' },
+  errors: { type: Array, default: null },
   classes: { type: String, default: 'border-gray-300 rounded-md shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm' }
 })
 const emit = defineEmits(['update:modelValue'])

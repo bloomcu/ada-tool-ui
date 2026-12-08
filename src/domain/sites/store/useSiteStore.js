@@ -31,11 +31,15 @@ export const useSiteStore = defineStore('siteStore', {
           const auth = useAuthStore()
           this.isLoading = true
           
+          // Rethrown so the modal stays open on a refusal (e.g. a schedule on a draft site)
           await SiteApi.store(auth.organization, site)
             .then(response => {
               this.sites.push(response.data.data)
             }).catch(error => {
-              console.log('Error', error.response.data)
+              console.log('Error', error.response?.data)
+              throw error
+            }).finally(() => {
+              this.isLoading = false
             })
         },
         
@@ -55,10 +59,9 @@ export const useSiteStore = defineStore('siteStore', {
           const auth = useAuthStore()
           this.isLoading = true
           
+          // Rethrown so the modal stays open on a refusal; the loading flag clears either way
           await SiteApi.update(auth.organization, this.site.id, this.site)
-            .then(response => {
-              // this.site = response.data.data
-              // this.site.scan_notification_emails = this.site.scan_notification_emails || ''
+            .finally(() => {
               this.isLoading = false
             })
         },
@@ -74,24 +77,6 @@ export const useSiteStore = defineStore('siteStore', {
             })
         },
 
-        async runScan(site) {
-          this.isLoading = true
-
-          const auth = useAuthStore()
-          const scan = await SiteApi.runScan(auth.organization, site)
-
-          return scan.data.data
-
-          // await SiteApi.runScan(auth.organization, site)
-          //   .then(response => {
-          //     return response.data.data
-          //     // this.scans.push(response.data.data)
-          //     // this.scan = response.data.data
-          //   }).catch(error => {
-          //     console.log('Error', error.response.data)
-          //   })
-        },
-        
         toggleCreateModal() {
           this.createModalOpen = !this.createModalOpen
         },

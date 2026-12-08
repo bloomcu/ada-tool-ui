@@ -57,10 +57,11 @@ const siteApi = {
      *
      * @param Object organization [Id of the organization you want to act upon]
      * @param Object site [Id of the site you want to scan]
+     * @param String previewPassword [A gated draft's preview password: sent in the body only, never stored]
      * @return promise
      */
-    runScan(organization, site) {
-      return HttpClient.post(`/${organization}/sites/${site}/scan`)
+    runScan(organization, site, previewPassword = null) {
+      return HttpClient.post(`/${organization}/sites/${site}/scan`, previewPassword ? { preview_password: previewPassword } : {})
   },
 }
 

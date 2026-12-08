@@ -81,6 +81,21 @@ export const useScanStore = defineStore('scanStore', {
             })
         },
 
+        /**
+         * The run's status without the loading skeleton: used to follow a running scan
+         */
+        async pollStatus(id) {
+          const auth = useAuthStore()
+
+          await ScanApi.checkStatus(auth.organization, id)
+            .then(response => {
+              // A late answer for a scan that's no longer loaded is dropped
+              if (String(this.scan?.id) === String(id)) {
+                this.scan.status = response.data.data
+              }
+            })
+        },
+
         async showDataset(id) {
           const auth = useAuthStore()
           this.isLoading = true
@@ -100,7 +115,10 @@ export const useScanStore = defineStore('scanStore', {
 
           await ScanApi.show(auth.organization, id)
             .then(response => {
-              this.scan = response.data.data
+              // A late answer for a scan that's no longer loaded is dropped
+              if (String(this.scan?.id) === String(id)) {
+                this.scan = response.data.data
+              }
             })
         },
 
