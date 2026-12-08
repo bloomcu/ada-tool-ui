@@ -1,11 +1,12 @@
 <template>
   <div>
     <label v-if="label" class="block text-sm font-medium leading-6 text-gray-900 mb-2" :for="label">{{ label }}</label>
-    <input 
+    <input
+        v-bind="inputAttrs"
         @input="updateValue($event.target.value)"
         :value="modelValue"
         :type="type"
-        :name="label"
+        :name="name ?? label"
         :placeholder="placeholder"
         :required="required"
         :autofocus="autofocus"
@@ -37,6 +38,16 @@ const props = defineProps({
   },
   label: {
     type: String
+  },
+  // The input's name; defaults to the label
+  name: {
+    type: String,
+    default: null
+  },
+  // Extra attributes for the input itself (the root element is the wrapper div)
+  inputAttrs: {
+    type: Object,
+    default: () => ({})
   },
   placeholder: {
     type: String

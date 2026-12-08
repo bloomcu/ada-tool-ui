@@ -6,9 +6,9 @@
   >
     <form action="#" @submit.prevent="create()" class="flex flex-col gap-3">
       <h3 class="text-lg font-medium leading-7 text-gray-900 tracking-tight sm:truncate sm:text-2xl">Create site</h3>
-      <ScanFrequencySelect v-model="newSite.scan_schedule" />
+      <ScanFrequencySelect v-model="newSite.scan_schedule" :errors="errorStore.errors.scan_schedule" />
       <AppInput v-model="newSite.title" label="Title" placeholder="Primary Website" required />
-      <AppInput v-model="newSite.domain" label="Domain" placeholder="acmecu.com" required />
+      <AppInput v-model="newSite.domain" label="Domain" placeholder="acmecu.com" required :errors="errorStore.errors.domain" />
       <AppInput
         v-model="newSite.scan_notification_emails"
         label="Notification emails"
@@ -27,11 +27,20 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useSiteStore } from '@/domain/sites/store/useSiteStore'
+import { useErrorStore } from '@/app/store/base/useErrorStore'
 import ScanFrequencySelect from '@/app/components/site/forms/ScanFrequencySelect.vue'
 
 const siteStore = useSiteStore()
+const errorStore = useErrorStore()
+
+// A refusal from the last attempt shouldn't greet the next one
+watch(() => siteStore.createModalOpen, open => {
+  if (open) {
+    errorStore.emptyErrors()
+  }
+})
 
 const newSite = ref({
   title: '',
@@ -52,6 +61,9 @@ function create() {
         scan_schedule: 'manual',
         scan_notification_emails: '',
       }
+    })
+    .catch(() => {
+      // Stays open: a 422's field errors are shown from the error store
     })
 }
 </script>

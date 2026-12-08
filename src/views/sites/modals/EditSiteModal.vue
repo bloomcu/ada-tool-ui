@@ -10,9 +10,9 @@
     </div>
     
     <form action="#" @submit.prevent="update()" class="flex flex-col gap-3">
-      <ScanFrequencySelect v-model="siteStore.site.scan_schedule" />
+      <ScanFrequencySelect v-model="siteStore.site.scan_schedule" :errors="errorStore.errors.scan_schedule" />
       <AppInput v-model="siteStore.site.title" label="Title" placeholder="Primary Website" required />
-      <AppInput v-model="siteStore.site.domain" label="Domain" placeholder="acmecu.com" required />
+      <AppInput v-model="siteStore.site.domain" label="Domain" placeholder="acmecu.com" required :errors="errorStore.errors.domain" />
       <AppInput
         v-model="siteStore.site.scan_notification_emails"
         label="Notification emails"
@@ -32,17 +32,31 @@
 </template>
 
 <script setup>
+import { watch } from 'vue'
 import { useSiteStore } from '@/domain/sites/store/useSiteStore'
+import { useErrorStore } from '@/app/store/base/useErrorStore'
 import ScanFrequencySelect from '@/app/components/site/forms/ScanFrequencySelect.vue'
 
 const emit = defineEmits(['deleted']);
 
 const siteStore = useSiteStore()
+const errorStore = useErrorStore()
+
+// A refusal from the last attempt shouldn't greet the next one
+watch(() => siteStore.editModalOpen, open => {
+  if (open) {
+    errorStore.emptyErrors()
+  }
+})
 
 function update() {
-  siteStore.update().then(() => {
-    siteStore.toggleEditModal()
-  })
+  siteStore.update()
+    .then(() => {
+      siteStore.toggleEditModal()
+    })
+    .catch(() => {
+      // Stays open: a 422's field errors are shown from the error store
+    })
 }
 function destroy(id) {
   siteStore.destroy(id).then(() => {
