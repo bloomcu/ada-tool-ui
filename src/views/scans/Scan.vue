@@ -79,6 +79,22 @@
             </div>
           </div>
 
+          <!-- Results the report doesn't count (#105). Only when every page was counted the new way:
+               on an older or mixed scan, some pages' totals still include these rules. -->
+          <div v-if="notCountedSummary" class="mt-6 rounded-md bg-gray-50 p-4 ring-1 ring-inset ring-gray-500/20">
+            <div class="flex gap-x-3">
+              <InformationCircleIcon class="h-5 w-5 flex-none text-gray-500" aria-hidden="true"/>
+              <div class="text-sm">
+                <h3 class="font-medium text-gray-900">
+                  {{ notCountedSummary.pages }} page{{ notCountedSummary.pages === 1 ? ' has' : 's have' }} results not counted ({{ notCountedSummary.rules.join(', ') }})
+                </h3>
+                <p class="mt-1 text-gray-700">
+                  They aren't in the totals. Open those pages (see the "Not counted" column) to check them by hand.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div class="mt-4 flow-root">
             <div class="-mx-4 -my-2 overflow-x-auto sm:-mx-6 lg:-mx-8 sm:px-6 lg:px-8">
               <div class="">
@@ -117,10 +133,13 @@
                           <tr>
                             <th class="p-1 text-center text-sm font-medium text-gray-900">V</th>
                             <th class="p-1 text-center text-sm font-medium text-gray-900">W</th>
+                            <th v-if="hasNotCountedColumn" class="p-1 text-center text-sm font-medium text-gray-500" title="Results not counted in this report's totals">Not counted</th>
                           </tr>
                           <tr>
                             <td class="p-1 pt-0 text-center text-sm font-medium text-gray-900">{{ page.violation_count }}</td>
                             <td class="p-1 pt-0 text-center text-sm font-medium text-gray-900">{{ page.warning_count }}</td>
+                            <!-- Blank for pages imported before #105 (their totals still include these rules) -->
+                            <td v-if="hasNotCountedColumn" class="p-1 pt-0 text-center text-sm text-gray-500">{{ notCountedFor(page) }}</td>
                           </tr>
                         </table>
                         
@@ -273,6 +292,24 @@ const gatedFailureMessages = {
   preview_host_changed: "This scan of a password-protected draft stopped: the draft redirected to a different address. Check the site's URL and start a new scan.",
   host_blocked: "This scan of a password-protected draft stopped: the site's host blocked the scanner. Try again later.",
 }
+
+/** A page's not-counted findings (#105): blank for pages imported before #105 or an older backend. */
+function notCountedFor(page) {
+  const rules = page.not_counted_rules
+  if (rules === null || rules === undefined || typeof rules !== 'object') return ''
+  return Object.values(rules).reduce((sum, n) => sum + (Number(n) || 0), 0)
+}
+
+/** Show the column once any page was counted the new way. */
+const hasNotCountedColumn = computed(() =>
+  (scanStore.scan?.pages ?? []).some(page => page.not_counted_rules !== null && page.not_counted_rules !== undefined)
+)
+
+/** The summary line, only when every page was counted the new way and some have not-counted results. */
+const notCountedSummary = computed(() => {
+  const summary = scanStore.scan?.not_counted
+  return summary?.state === 'all' && summary.pages > 0 && Array.isArray(summary.rules) ? summary : null
+})
 
 const importNotice = computed(() => {
   if (scanStore.importMessage) {
