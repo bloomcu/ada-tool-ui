@@ -269,7 +269,7 @@ const canExport = computed(() => {
  * unknown or missing code falls back to the generic message.
  */
 const gatedFailureMessages = {
-  preview_rejected: "This scan of a password-protected draft stopped: the preview password was refused. Check the password and start a new scan.",
+  preview_rejected: "This scan of a password-protected draft stopped: a page asked for a password the scanner couldn't get past. The preview password may have changed, or a page sits behind another login. Check the password and start a new scan.",
   preview_host_changed: "This scan of a password-protected draft stopped: the draft redirected to a different address. Check the site's URL and start a new scan.",
   host_blocked: "This scan of a password-protected draft stopped: the site's host blocked the scanner. Try again later.",
 }
