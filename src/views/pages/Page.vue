@@ -12,7 +12,7 @@
     <div class="flex flex-row items-start gap-x-6">
       <!-- Rule results -->
       <AppCard v-if="pageStore.page.results" class="mb-12 w-full">
-        <h2 class="text-base font-medium leading-6 text-gray-900">{{ pageStore.page.results.rule_results.length }} Rule Results</h2>
+        <h2 class="text-base font-medium leading-6 text-gray-900">{{ pageStore.page.results.rule_results.filter(isCounted).length }} Rule Results</h2>
         <label for="" class="text-xs"><input type="checkbox" v-model="filterResults" class="mr-1">Hide rules with no warnings/violations</label>
 
         <!-- How to read this table. No counts here on purpose: a number that can drift
@@ -112,6 +112,73 @@
             </div>
           </div>
         </div>
+
+        <!-- Check-before-fixing notes for counted rules on this page (from the rule map; #105) -->
+        <div v-for="note in countedNotes" :key="note.heading" class="mt-6 rounded-md bg-blue-50 p-4 ring-1 ring-inset ring-blue-600/20">
+          <div class="flex gap-x-3">
+            <InformationCircleIcon class="h-5 w-5 flex-none text-blue-600" aria-hidden="true"/>
+            <div class="text-sm text-blue-900">
+              <h3 class="font-medium">{{ note.heading }} <span class="font-normal text-blue-800">({{ note.ruleIds.join(', ') }})</span></h3>
+              <p v-for="(paragraph, index) in note.paragraphs" :key="index" class="mt-1 text-blue-800">
+                <template v-if="typeof paragraph === 'object'"><strong>{{ paragraph.lead }}</strong> {{ paragraph.text }}</template>
+                <template v-else>{{ paragraph }}</template>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rules the report doesn't count (suppressed in the rule map), with what to check (#105) -->
+        <div v-if="notCountedResults.length" class="mt-10">
+          <h2 class="text-base font-medium leading-6 text-gray-900">Not counted in this report</h2>
+          <p class="mt-1 text-sm text-gray-600">These results aren't included in this page's violation and warning totals.</p>
+          <table class="mt-4 min-w-full divide-y divide-gray-300">
+            <thead>
+              <tr>
+                <th scope="col" class="py-3.5 pl-4 pr-3 text-left text-sm font-medium text-gray-900 sm:pl-0">Rule Id</th>
+                <th scope="col" class="px-3 py-3.5 text-left text-sm font-medium text-gray-900">Violations</th>
+                <th scope="col" class="px-3 py-3.5 text-left text-sm font-medium text-gray-900">Warnings</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200">
+              <tr v-for="result in notCountedResults" :key="result.rule_id">
+                <td class="py-4 pl-4 pr-3 text-sm font-medium text-gray-900 sm:pl-0">{{ result.rule_id }}</td>
+                <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
+                  <button
+                    v-if="result.elements_violation > 0"
+                    @click="setActiveRule(result, 'V')"
+                    :aria-label="`View ${result.elements_violation} violating elements for ${result.rule_id} (not counted)`"
+                    class="inline-flex items-center gap-x-1.5 rounded-md bg-gray-100 px-2.5 py-1 font-medium text-gray-800 ring-1 ring-inset ring-gray-500/30 hover:bg-gray-200 active:translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700"
+                  >
+                    {{ result.elements_violation }}
+                    <MagnifyingGlassIcon class="h-3.5 w-3.5" aria-hidden="true"/>
+                  </button>
+                  <span v-else>{{ result.elements_violation }}</span>
+                </td>
+                <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
+                  <button
+                    v-if="result.elements_warning > 0"
+                    @click="setActiveRule(result, 'W')"
+                    :aria-label="`View ${result.elements_warning} warning elements for ${result.rule_id} (not counted)`"
+                    class="inline-flex items-center gap-x-1.5 rounded-md bg-gray-100 px-2.5 py-1 font-medium text-gray-800 ring-1 ring-inset ring-gray-500/30 hover:bg-gray-200 active:translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700"
+                  >
+                    {{ result.elements_warning }}
+                    <MagnifyingGlassIcon class="h-3.5 w-3.5" aria-hidden="true"/>
+                  </button>
+                  <span v-else>{{ result.elements_warning }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-for="note in notCountedNotes" :key="note.heading" class="mt-4 rounded-md bg-gray-50 p-4 ring-1 ring-inset ring-gray-500/20">
+            <div class="text-sm text-gray-800">
+              <h3 class="font-medium text-gray-900">{{ note.heading }} <span class="font-normal">({{ note.ruleIds.join(', ') }})</span></h3>
+              <p v-for="(paragraph, index) in note.paragraphs" :key="index" class="mt-1">
+                <template v-if="typeof paragraph === 'object'"><strong>{{ paragraph.lead }}</strong> {{ paragraph.text }}</template>
+                <template v-else>{{ paragraph }}</template>
+              </p>
+            </div>
+          </div>
+        </div>
       </AppCard> <!-- end users table -->
     </div>
     <Slideout :rule="activeRule" :open="showSlideOut" @close="removeActiveRule()"></Slideout>
@@ -136,16 +203,33 @@ const activeRule = reactive({
 const filterResults = ref(true);
 const showSlideOut = ref(false);
 
+/** Counted unless the backend says otherwise (an older backend sends no `counted`). */
+const isCounted = (el) => el.counted !== false
+const isFailing = (el) => el.elements_violation > 0 || el.elements_warning > 0
+
 const filteredResults = computed(()=>{
-  if(filterResults.value) {
-      return pageStore.page.results.rule_results.filter((el)=>{
-      return el.elements_violation > 0 || el.elements_warning > 0
-    })
-  } else {
-    return pageStore.page.results.rule_results;
-  }
-  
+  const counted = pageStore.page.results.rule_results.filter(isCounted)
+  return filterResults.value ? counted.filter(isFailing) : counted
 });
+
+const notCountedResults = computed(() =>
+  pageStore.page.results.rule_results.filter(el => !isCounted(el) && isFailing(el))
+)
+
+/** One box per note (target-size rules share one), listing the failing rules it covers. */
+function notesFor(results) {
+  const notes = new Map()
+  for (const el of results) {
+    const note = el.client_note
+    if (!isFailing(el) || !note?.heading || !Array.isArray(note.paragraphs)) continue
+    if (!notes.has(note.heading)) notes.set(note.heading, { heading: note.heading, paragraphs: note.paragraphs, ruleIds: [] })
+    notes.get(note.heading).ruleIds.push(el.rule_id)
+  }
+  return [...notes.values()]
+}
+
+const countedNotes = computed(() => notesFor(pageStore.page.results.rule_results.filter(isCounted)))
+const notCountedNotes = computed(() => notesFor(notCountedResults.value))
 
 const hasClientReviewableResults = computed(()=>{
   return pageStore.page.results.rule_results.some(el => el.customer_reviewable)
