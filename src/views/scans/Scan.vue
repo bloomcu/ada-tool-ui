@@ -264,13 +264,25 @@ const canExport = computed(() => {
   return !scan.gated_failed && !scan.gated_no_pages && scan.pages.length > 0
 })
 
+/**
+ * Why a gated scan's run failed, by the backend's allowlisted code (gated_failure_reason). An
+ * unknown or missing code falls back to the generic message.
+ */
+const gatedFailureMessages = {
+  preview_rejected: "This scan of a password-protected draft stopped: the preview password was refused. Check the password and start a new scan.",
+  preview_host_changed: "This scan of a password-protected draft stopped: the draft redirected to a different address. Check the site's URL and start a new scan.",
+  host_blocked: "This scan of a password-protected draft stopped: the site's host blocked the scanner. Try again later.",
+}
+
 const importNotice = computed(() => {
   if (scanStore.importMessage) {
     return { tone: 'info', text: scanStore.importMessage }
   }
   // A gated draft scan never shows as a clean, empty report: say what happened instead
   if (scanStore.scan.gated_failed) {
-    return { tone: 'error', text: `This scan of a password-protected draft didn't finish (${scanStore.scan.status}), so there are no results. Start a new scan.` }
+    const code = scanStore.scan.gated_failure_reason
+    const reason = Object.hasOwn(gatedFailureMessages, code ?? '') ? gatedFailureMessages[code] : null
+    return { tone: 'error', text: reason ?? `This scan of a password-protected draft didn't finish (${scanStore.scan.status}), so there are no results. Start a new scan.` }
   }
   // Only while the import is still failed: after Re-import, the queued notice below takes over
   if (scanStore.scan.gated_no_pages && scanStore.scan.import_status === 'failed') {
